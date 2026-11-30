@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -111,9 +112,31 @@ class SettingsDialog(QDialog):
         self.on_top_cb.setChecked(config.ui.always_on_top)
         root.addWidget(self.on_top_cb)
 
-        self.tray_cb = QCheckBox("点击关闭按钮时隐藏到系统托盘")
+        self.tray_cb = QCheckBox("点击关闭按钮时不退出程序")
         self.tray_cb.setChecked(config.ui.minimize_to_tray)
         root.addWidget(self.tray_cb)
+
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(8)
+        mode_row.addWidget(self._hint("最小化 / 关闭时"))
+        self.mode_combo = QComboBox()
+        for text, value in (
+            ("每次询问", "ask"),
+            ("变成桌面小组件", "mini"),
+            ("收进系统托盘", "tray"),
+        ):
+            self.mode_combo.addItem(text, value)
+        index = self.mode_combo.findData(config.ui.minimize_mode or "ask")
+        self.mode_combo.setCurrentIndex(max(0, index))
+        self.mode_combo.setFixedWidth(132)
+        mode_row.addWidget(self.mode_combo)
+        mode_row.addStretch(1)
+        root.addLayout(mode_row)
+
+        mini_hint = QLabel("桌面小组件可随意拖动、贴边吸附，只保留方向键、OK、电源、主页与音量。")
+        mini_hint.setObjectName("Hint")
+        mini_hint.setWordWrap(True)
+        root.addWidget(mini_hint)
 
         self.autostart_cb = QCheckBox("开机自动启动（最小化到托盘）")
         self.autostart_cb.setChecked(config.ui.start_with_windows)
@@ -203,6 +226,7 @@ class SettingsDialog(QDialog):
         self._apply_to_service()
         self.config.ui.always_on_top = self.on_top_cb.isChecked()
         self.config.ui.minimize_to_tray = self.tray_cb.isChecked()
+        self.config.ui.minimize_mode = self.mode_combo.currentData() or "ask"
         self.config.ui.start_with_windows = self.autostart_cb.isChecked()
         self.config.ui.poll_interval = float(self.poll_spin.value())
         set_autostart(self.config.ui.start_with_windows)

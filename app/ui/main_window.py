@@ -35,6 +35,7 @@ from ..core.errors import AuthRequired, NetworkError, TvError
 from ..core.service import DeviceState, RemoteService
 from . import theme
 from .dialogs.custom_dialog import CustomButtonDialog
+from .dialogs.minimize_dialog import MinimizeDialog
 from .dialogs.pair_dialog import PairDialog
 from .dialogs.settings_dialog import SettingsDialog
 from .tasks import TaskRunner
@@ -60,6 +61,7 @@ class MainWindow(QWidget):
         self.cmd_runner = TaskRunner(self, max_threads=1)
         self._poll_busy = False
         self._pair_prompted = False
+        self._mini: Optional[Any] = None      # 桌面小组件，首次使用时才创建
         self._all_key_buttons: Dict[str, QPushButton] = {}
         self._key_sections: List[tuple[str, QGridLayout, List[str]]] = []
 
@@ -481,6 +483,7 @@ class MainWindow(QWidget):
         self._render_inputs(state.inputs)
         self._rebuild_all_keys(state.keys)
         self._update_volume(state)
+        self._sync_mini(state)
         if state.needs_pairing and not self._pair_prompted:
             self._pair_prompted = True
             self.toast.show_message("需要在电视上完成配对授权", "error", 3200)
@@ -541,6 +544,7 @@ class MainWindow(QWidget):
             self._poll_busy = False
             self._update_status(state)
             self._update_volume(state)
+            self._sync_mini(state)
             if state.needs_pairing and not self._pair_prompted:
                 # 凭据失效（电视恢复出厂 / 重置 IP 控制）时自动重新引导配对
                 self._pair_prompted = True
@@ -813,6 +817,77 @@ class MainWindow(QWidget):
             if self.isVisible():
                 self.show()
 
+    # ------------------------------------------------------------ 桌面小组件
+    @property
+    def mini(self):
+        return self._mini
+
+    def show_mini(self, notice: str = "") -> None:
+        """收起主窗口，显示可拖动的桌面小组件。"""
+        if self._mini is None:
+            from .mini_widget import MiniRemote
+
+            self._mini = MiniRemote(self)
+        # 先收起主窗口：小组件是独立顶层窗口，避免与主窗叠加闪烁
+        self.setWindowState(Qt.WindowNoState)
+        self.hide()
+        self._mini.present()
+        self._sync_mini(self.service.state)
+        if notice:
+            self._mini.notify(notice)
+
+    def show_full(self) -> None:
+        """从小组件切回完整界面。"""
+        if self._mini is not None:
+            self._mini.hide()
+        self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        if self.service.state.online:
+            self.poll_now()
+        else:
+            self.start()
+
+    def _sync_mini(self, state: DeviceState) -> None:
+        if self._mini is not None and self._mini.isVisible():
+            self._mini.apply_state(state)
+
+    def _resolve_hide_mode(self) -> Optional[str]:
+        """返回 tray / mini；用户取消时返回 None（保持窗口原样）。"""
+        mode = (self.config.ui.minimize_mode or "ask").strip()
+        if mode in ("tray", "mini"):
+            return mode
+        dialog = MinimizeDialog(self)
+        if dialog.exec() != QDialog.Accepted or not dialog.result_mode:
+            return None
+        if dialog.remember:
+            self.config.ui.minimize_mode = dialog.result_mode
+            self.config.save()
+        return dialog.result_mode
+
+    def _hide_with_mode(self, mode: str) -> None:
+        if mode == "mini":
+            self.show_mini("可拖动 · 双击回大屏")
+            return
+        if self._mini is not None:
+            self._mini.hide()
+        self.setWindowState(Qt.WindowNoState)
+        self.hide()
+        self.hidden_to_tray.emit()
+
+    def _on_minimize_requested(self) -> None:
+        if not self.isMinimized():
+            return
+        mode = (self.config.ui.minimize_mode or "ask").strip()
+        if mode not in ("tray", "mini"):
+            # 每次询问：先恢复窗口，避免对话框挂在最小化窗口上
+            self.setWindowState(Qt.WindowNoState)
+            mode = self._resolve_hide_mode()
+            if not mode:
+                return
+        self._hide_with_mode(mode)
+
     # ------------------------------------------------------------ 错误处理
     def _on_error(self, exc: Exception) -> None:
         if isinstance(exc, AuthRequired):
@@ -853,13 +928,21 @@ class MainWindow(QWidget):
         if hasattr(self, "toast") and self.toast.isVisible():
             self.toast._reposition()
 
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange and self.isMinimized():
+            # 最小化动画期间不要弹窗，回到事件循环后再处理
+            QTimer.singleShot(0, self._on_minimize_requested)
+
     def closeEvent(self, event) -> None:
         self.config.ui.last_tab = self.tabs.currentIndex()
         self.config.save()
-        if self.config.ui.minimize_to_tray:
-            event.ignore()
-            self.hide()
-            self.hidden_to_tray.emit()
-        else:
-            event.accept()
+        event.ignore()
+        if not self.config.ui.minimize_to_tray:
+            # 关掉「关闭不退出」开关时，关闭按钮直接退出程序
             self.quit_requested.emit()
+            return
+        mode = self._resolve_hide_mode()
+        if not mode:
+            return
+        self._hide_with_mode(mode)

@@ -92,15 +92,22 @@ class HoldButton(QPushButton):
 
 
 class DPad(QWidget):
-    """圆形方向盘：上/下/左/右 + 中央 OK，支持悬停高亮与长按连发。"""
+    """圆形方向盘：上/下/左/右 + 中央 OK，支持悬停高亮与长按连发。
+
+    size 可调：主窗口用默认 218，桌面小组件用 150 左右。
+    """
 
     keyPressed = Signal(str)
 
-    CENTER_R = 46.0
+    BASE = 218.0          # 设计基准尺寸，内部所有几何按其比例缩放
+    CENTER_RATIO = 46.0 / 218.0
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, *, size: int = 218) -> None:
         super().__init__(parent)
-        self.setFixedSize(218, 218)
+        self._size = int(size)
+        self._k = self._size / self.BASE          # 缩放系数
+        self.center_r = self._size * self.CENTER_RATIO
+        self.setFixedSize(self._size, self._size)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
@@ -124,7 +131,7 @@ class DPad(QWidget):
         dist = math.hypot(dx, dy)
         if dist > self._radius():
             return None
-        if dist <= self.CENTER_R:
+        if dist <= self.center_r:
             return "Confirm"
         angle = (-math.degrees(math.atan2(dy, dx))) % 360.0  # 屏幕角 -> 数学角
         if 45 <= angle < 135:
@@ -224,13 +231,15 @@ class DPad(QWidget):
             p.restore()
 
         # 箭头
-        arrow_len, arrow_half = r * 0.86, 15.0
+        k = self._k
+        arrow_len, arrow_half = r * 0.86, 15.0 * k
+        base_offset = 26.0 * k
         highlight = (self._active or self._hover)
         arrows = {
-            "Up": [(cx, cy - arrow_len), (cx - arrow_half, cy - arrow_len + 26), (cx + arrow_half, cy - arrow_len + 26)],
-            "Down": [(cx, cy + arrow_len), (cx - arrow_half, cy + arrow_len - 26), (cx + arrow_half, cy + arrow_len - 26)],
-            "Left": [(cx - arrow_len, cy), (cx - arrow_len + 26, cy - arrow_half), (cx - arrow_len + 26, cy + arrow_half)],
-            "Right": [(cx + arrow_len, cy), (cx + arrow_len - 26, cy - arrow_half), (cx + arrow_len - 26, cy + arrow_half)],
+            "Up": [(cx, cy - arrow_len), (cx - arrow_half, cy - arrow_len + base_offset), (cx + arrow_half, cy - arrow_len + base_offset)],
+            "Down": [(cx, cy + arrow_len), (cx - arrow_half, cy + arrow_len - base_offset), (cx + arrow_half, cy + arrow_len - base_offset)],
+            "Left": [(cx - arrow_len, cy), (cx - arrow_len + base_offset, cy - arrow_half), (cx - arrow_len + base_offset, cy + arrow_half)],
+            "Right": [(cx + arrow_len, cy), (cx + arrow_len - base_offset, cy - arrow_half), (cx + arrow_len - base_offset, cy + arrow_half)],
         }
         for region, points in arrows.items():
             path = QPainterPath()
@@ -247,7 +256,8 @@ class DPad(QWidget):
 
         # 中央 OK
         center_hover = highlight == "Confirm"
-        grad = QLinearGradient(cx, cy - self.CENTER_R, cx, cy + self.CENTER_R)
+        center_r = self.center_r
+        grad = QLinearGradient(cx, cy - center_r, cx, cy + center_r)
         if center_hover:
             grad.setColorAt(0.0, QColor("#5a9bfb"))
             grad.setColorAt(1.0, QColor(theme.ACCENT_DIM))
@@ -256,14 +266,14 @@ class DPad(QWidget):
             grad.setColorAt(1.0, QColor("#222831"))
         p.setBrush(grad)
         p.setPen(QPen(QColor(theme.ACCENT if center_hover else theme.BORDER_HI), 1.4))
-        p.drawEllipse(QPointF(cx, cy), self.CENTER_R, self.CENTER_R)
+        p.drawEllipse(QPointF(cx, cy), center_r, center_r)
 
         font = QFont(self.font())
-        font.setPointSize(13)
+        font.setPointSize(max(8, round(13 * k)))
         font.setWeight(QFont.DemiBold)
         p.setFont(font)
         p.setPen(QColor("#ffffff" if center_hover else theme.TEXT))
-        p.drawText(QRectF(cx - self.CENTER_R, cy - self.CENTER_R, self.CENTER_R * 2, self.CENTER_R * 2),
+        p.drawText(QRectF(cx - center_r, cy - center_r, center_r * 2, center_r * 2),
                    Qt.AlignCenter, "OK")
         p.end()
 

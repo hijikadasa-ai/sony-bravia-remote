@@ -91,7 +91,11 @@ class TrayApp:
         minimized = "--minimized" in sys.argv or self.config.ui.start_minimized
         needs_setup = not (self.config.tv.host or "").strip()
         if minimized and not needs_setup:
-            self.window.hide()
+            # 开机自启时按用户选择收起：小组件模式就直接摆出小组件
+            if (self.config.ui.minimize_mode or "").strip() == "mini":
+                self.window.show_mini()
+            else:
+                self.window.hide()
         else:
             # 还没填电视 IP 时不要躲进托盘，直接把界面摆出来
             self.window.show()
@@ -106,6 +110,8 @@ class TrayApp:
         menu = QMenu()
         show_action = menu.addAction("显示遥控器")
         show_action.triggered.connect(self.show_window)
+        mini_action = menu.addAction("桌面小组件")
+        mini_action.triggered.connect(self.show_mini)
         menu.addSeparator()
         menu.addAction("开机 / 关机").triggered.connect(
             lambda: self.window.cmd_runner.submit(self.service.power_toggle, on_err=self.window._on_error)
@@ -124,20 +130,22 @@ class TrayApp:
 
     def _on_tray_activated(self, reason) -> None:
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            # 小组件在显示时，点托盘也回到完整界面
+            mini_open = self.window.mini is not None and self.window.mini.isVisible()
             if self.window.isVisible() and not self.window.isMinimized():
                 self.window.hide()
+            elif mini_open:
+                self.window.show_full()
             else:
                 self.show_window()
 
     def show_window(self) -> None:
-        self.window.showNormal()
-        self.window.show()
-        self.window.raise_()
-        self.window.activateWindow()
         # 已连接时只需轻量刷新，避免每次呼出都重拉 152 个按键与应用列表
-        if self.service.state.online:
-            self.window.poll_now()
-        else:
+        self.window.show_full()
+
+    def show_mini(self) -> None:
+        self.window.show_mini()
+        if not self.service.state.online:
             self.window.start()
 
     def _notify_tray(self) -> None:
@@ -153,6 +161,11 @@ class TrayApp:
         try:
             self.config.ui.last_tab = self.window.tabs.currentIndex()
             self.config.save()
+        except Exception:
+            pass
+        try:
+            if self.window.mini is not None:
+                self.window.mini.hide()
         except Exception:
             pass
         self.window.cmd_runner.shutdown()

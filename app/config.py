@@ -67,6 +67,10 @@ class UiSettings:
     start_minimized: bool = False
     poll_interval: float = 3.0
     last_tab: int = 0
+    # 最小化 / 关闭按钮的行为：ask（每次询问）| tray（收进托盘）| mini（变成桌面小组件）
+    minimize_mode: str = "ask"
+    mini_x: int = -1          # 小组件位置，-1 表示未设置（默认右下角）
+    mini_y: int = -1
 
 
 @dataclass
