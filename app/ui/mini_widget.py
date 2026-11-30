@@ -1,6 +1,6 @@
 """桌面小组件：可随意拖动的迷你遥控器。
 
-只保留最常用的几个键：方向盘 + OK、电源、主页、音量。
+只保留最常用的几个键：方向盘 + OK、电源、主页、返回、音量。
 无边框、置顶、不占任务栏，按住空白处即可拖动，拖到屏幕边缘自动吸附，
 位置记忆在配置里，下次呼出还原。
 
@@ -57,6 +57,25 @@ QPushButton#MiniChip {{
 }}
 QPushButton#MiniChip:hover {{ background: rgba(255, 255, 255, 0.09); color: {theme.TEXT}; }}
 QPushButton#MiniChip:pressed {{ background: rgba(75, 139, 245, 0.35); }}
+
+/* 常用键：电源 / 主页 / 返回（小组件是独立顶层窗口，需自带样式） */
+QPushButton#MiniKey {{
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(120, 134, 156, 0.32);
+    border-radius: 10px;
+    color: {theme.TEXT};
+    font-size: 12px;
+    padding: 0px;
+}}
+QPushButton#MiniKey:hover {{ background: rgba(255, 255, 255, 0.13); border-color: rgba(150, 165, 190, 0.55); }}
+QPushButton#MiniKey:pressed {{ background: rgba(75, 139, 245, 0.38); border-color: {theme.ACCENT}; }}
+QPushButton#MiniKey[variant="danger"] {{
+    background: rgba(86, 34, 38, 0.62);
+    border: 1px solid rgba(150, 66, 70, 0.65);
+    color: #ff8b88;
+}}
+QPushButton#MiniKey[variant="danger"]:hover {{ background: rgba(110, 43, 48, 0.78); border-color: rgba(180, 80, 84, 0.8); }}
+QPushButton#MiniKey[variant="danger"]:pressed {{ background: rgba(140, 52, 58, 0.9); }}
 """
 
 
@@ -162,24 +181,30 @@ class MiniRemote(QWidget):
         bar.addWidget(self.close_btn)
         lay.addLayout(bar)
 
-        # ---- 电源 / 主页
+        # ---- 电源 / 主页 / 返回
         top = QHBoxLayout()
         top.setSpacing(6)
         self.power_btn = HoldButton("电源")
+        self.power_btn.setObjectName("MiniKey")
         self.power_btn.setFixedHeight(30)
         self.power_btn.setToolTip("开机 / 关机")
-        self.power_btn.setStyleSheet("font-size:12px; border-radius:10px;")
         set_variant(self.power_btn, "danger")
         self.power_btn.fired.connect(lambda: self._do("电源", self.service.power_toggle))
         top.addWidget(self.power_btn, 1)
 
         self.home_btn = HoldButton("主页")
+        self.home_btn.setObjectName("MiniKey")
         self.home_btn.setFixedHeight(30)
         self.home_btn.setToolTip("回到电视主页")
-        self.home_btn.setStyleSheet("font-size:12px; border-radius:10px;")
-        set_variant(self.home_btn, "tap")
         self.home_btn.fired.connect(lambda: self._press("Home"))
         top.addWidget(self.home_btn, 1)
+
+        self.back_btn = HoldButton("返回")
+        self.back_btn.setObjectName("MiniKey")
+        self.back_btn.setFixedHeight(30)
+        self.back_btn.setToolTip("返回上一级")
+        self.back_btn.fired.connect(lambda: self._press("Return"))
+        top.addWidget(self.back_btn, 1)
         lay.addLayout(top)
 
         # ---- 方向盘
