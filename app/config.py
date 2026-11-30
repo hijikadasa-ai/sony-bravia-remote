@@ -98,9 +98,18 @@ class Config:
         path = config_path()
         data: Dict[str, Any] = {}
         if path.exists():
+            # utf-8-sig：记事本 / PowerShell 等工具另存时可能带 BOM，
+            # 用 utf-8 读会直接 JSONDecodeError，导致整份配置静默归零。
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
             except (OSError, ValueError):
+                # 真的坏了也别丢原件：改名留档，便于用户或我们排查后恢复
+                try:
+                    path.replace(path.with_suffix(".broken.json"))
+                except OSError:
+                    pass
+                data = {}
+            if not isinstance(data, dict):
                 data = {}
         tv = TvSettings(**(data.get("tv") or {}))
         ui_raw = data.get("ui") or {}
